@@ -27,6 +27,7 @@
 from __future__ import unicode_literals
 from __future__ import print_function
 
+from datetime import timedelta
 import locale
 import os
 import re
@@ -62,7 +63,7 @@ class ProgressNotifier(object):
         if self.pbar is not None:
             self.pbar.close()
 
-    def __init__(self, file=None, encoding=None, tqdm=tqdm):
+    def __init__(self, file=None, encoding=None, tqdm=tqdm, start_second: float=0.0, duration_seconds: float=None):
         self.lines = []
         self.line_acc = bytearray()
         self.duration = None
@@ -73,6 +74,8 @@ class ProgressNotifier(object):
         self.file = file or sys.stderr
         self.encoding = encoding or locale.getpreferredencoding() or 'UTF-8'
         self.tqdm = tqdm
+        self.start_second = start_second
+        self.duration_seconds = duration_seconds
 
     def __call__(self, char, stdin = None):
         if isinstance(char, unicode):
@@ -108,6 +111,8 @@ class ProgressNotifier(object):
         return None
 
     def get_duration(self, line):
+        if self.duration_seconds is not None:
+            return self.duration_seconds
         search = self._DURATION_RX.search(line)
         if search is not None:
             return self._seconds(*search.groups())
@@ -146,11 +151,28 @@ class ProgressNotifier(object):
 
             self.pbar.update(current - self.pbar.n)
 
+def parse_duration_seconds(duration_str: str) -> float:
+     keys = ('hours', 'minutes', 'seconds')
+     parts = dict(zip(reversed(keys), reversed(tuple(map(float, duration_str.split(':'))))))
+     return timedelta(**parts).total_seconds()
+
 def main(argv=None, stream=sys.stderr, encoding=None, tqdm=tqdm):
     argv = argv or sys.argv[1:]
 
+    start_second, duration_seconds = 0, None
+    if '-ss' in argv:
+        start_second = parse_duration_seconds(argv[argv.index('-ss')+1])
+    if '-t' in argv:
+        duration_seconds = parse_duration_seconds(argv[argv.index('-t')+1])
+
     try:
-        with ProgressNotifier(file=stream, encoding=encoding, tqdm=tqdm) as notifier:
+        with ProgressNotifier(
+            file=stream,
+            encoding=encoding,
+            tqdm=tqdm,
+            start_second=start_second,
+            duration_seconds=duration_seconds,
+        ) as notifier:
 
             cmd = ["ffmpeg"] + argv
             p = subprocess.Popen(cmd, stderr=subprocess.PIPE)
